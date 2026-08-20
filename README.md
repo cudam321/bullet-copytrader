@@ -170,30 +170,46 @@ point it at, including into a blow-up.
 ## Deploying to Railway
 
 The repo ships a Dockerfile and `railway.json`. Railway builds the image, runs
-`node dist/index.js`, and restarts on failure.
+`node dist/index.js`, and restarts on failure. Linking the GitHub repo means
+every push to `main` redeploys automatically.
+
+Tested against Railway CLI **5.41.3**:
 
 ```bash
 railway login
-railway init          # or: railway link   to attach an existing project
-railway up
+railway init  --name bullet-copytrader --workspace "<your workspace>"
+railway add   --service bullet-copytrader --repo <you>/bullet-copytrader --branch main
+railway service bullet-copytrader          # link the service to this directory
 ```
 
-**Set the variables** in the Railway dashboard (Variables tab) — never commit
-them. At minimum:
+**Attach a volume at `/data`** — this step is not optional:
 
+```bash
+railway volume add    --mount-path /data
+railway volume update --volume <volume-name> --mount-path /data   # see below
+railway volume list                                               # verify
 ```
-MY_ADDRESS,  DELEGATE_PRIVATE_KEY,  DRY_RUN=false,  PAPER_EQUITY=0
-TELEGRAM_BOT_TOKEN,  TELEGRAM_CHAT_ID
+
+> `volume add --mount-path` is currently ignored — the volume is created at
+> `/tmp` regardless, and attaches to the linked service on its own. Run
+> `volume update` afterwards to move it, and check `volume list` shows
+> `Mount path: /data` before trusting it.
+
+The Dockerfile points `STATE_FILE` at `/data`. Without a working volume the
+container filesystem is wiped on every redeploy, which resets the drawdown
+high-water mark *and* clears any halt the kill switch recorded — meaning a bot
+that halted itself would silently resume trading on your next deploy.
+
+**Set the variables.** Never commit them; set them on the service:
+
+```bash
+railway variable set TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=...
+railway variable set MY_ADDRESS=... DELEGATE_PRIVATE_KEY=...
+railway variable set DRY_RUN=false PAPER_EQUITY=0      # only when going live
 ```
 
-Everything else has a working default. `railway variables --set 'KEY=value'`
-works from the CLI if you prefer.
-
-**Attach a volume mounted at `/data`.** The Dockerfile already points
-`STATE_FILE` there. Without a volume the container filesystem is wiped on every
-redeploy, which resets the drawdown high-water mark *and* clears any halt the
-kill switch recorded — meaning a bot that halted itself would silently resume
-trading on the next deploy. This is the one deployment step that is not optional.
+Everything else has a working default. Setting a variable triggers a redeploy;
+add `--skip-deploys` to batch several first.
 
 There is no HTTP server, so no public domain is needed — this is a worker, not a
 web service.
