@@ -1,11 +1,5 @@
-import {
-  Client,
-  Keypair,
-  NewOrderArgs,
-  OrderType,
-  Side,
-  User,
-} from "@bulletxyz/sdk-wasm";
+import { Client, NewOrderArgs, OrderType, Side, User } from "@bulletxyz/sdk-wasm";
+import { loadDelegateKeypair } from "./keys.js";
 import type { Config } from "./config.js";
 import type { BulletRest } from "./rest.js";
 import type { Market, PlannedOrder } from "./types.js";
@@ -53,11 +47,10 @@ export class Executor {
     if (!this.cfg.delegateKeyHex) {
       throw new Error("DELEGATE_PRIVATE_KEY is required to submit orders");
     }
-    const keypair = Keypair.fromHex(this.cfg.delegateKeyHex.replace(/^0x/, ""));
-    // Read the address before handing the keypair to the builder — the builder
-    // moves the underlying Rust value, and touching the wrapper afterwards
-    // throws "null pointer passed to rust".
-    const address = keypair.address();
+    // The address must be read before the builder consumes the keypair — the
+    // builder moves the underlying Rust value, and touching the wrapper
+    // afterwards throws "null pointer passed to rust".
+    const { keypair, address } = loadDelegateKeypair(this.cfg.delegateKeyHex);
     this.client = await Client.builder()
       .network(this.cfg.apiUrl)
       .keypair(keypair)

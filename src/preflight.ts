@@ -1,5 +1,6 @@
-import { Client, Keypair, NewOrderArgs, OrderType, Side, User } from "@bulletxyz/sdk-wasm";
+import { Client, NewOrderArgs, OrderType, Side, User } from "@bulletxyz/sdk-wasm";
 import { config } from "./config.js";
+import { loadDelegateKeypair } from "./keys.js";
 import { BulletRest, parseMarkets } from "./rest.js";
 
 // Read-only preflight: proves the signing client can connect, that the delegate
@@ -15,10 +16,9 @@ if (!config.delegateKeyHex) {
   process.exit(0);
 }
 
-const keypair = Keypair.fromHex(config.delegateKeyHex.replace(/^0x/, ""));
-// Read this before the builder consumes the keypair — afterwards the wrapper is
-// a freed pointer and any access throws.
-const delegateAddress = keypair.address();
+// The address must be read before the builder consumes the keypair —
+// afterwards the wrapper is a freed pointer and any access throws.
+const { keypair, address: delegateAddress } = loadDelegateKeypair(config.delegateKeyHex);
 console.log(`  delegate address: ${delegateAddress}`);
 
 const t0 = Date.now();
