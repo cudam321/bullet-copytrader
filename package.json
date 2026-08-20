@@ -1,0 +1,30 @@
+{
+  "name": "bullet-copytrader",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "tsx --test src/*.test.ts",
+    "start": "tsx src/index.ts",
+    "status": "tsx src/status.ts",
+    "keygen": "tsx src/keygen.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "preflight": "tsx src/preflight.ts",
+    "tg": "tsx src/tgtest.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@bulletxyz/sdk-wasm": "^0.0.35",
+    "ws": "^8.21.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.23.12",
+    "typescript": "^7.0.2"
+  }
+}
