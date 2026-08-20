@@ -54,6 +54,8 @@ export function desiredPositions(
   mine: Snapshot,
   markets: Map<string, Market>,
   cfg: Config,
+  /** Markets to skip — trades the target was already in before we started. */
+  ignored: Set<string> = new Set(),
 ): Map<string, number> {
   const desired = new Map<string, number>();
   if (!(target.equity > 0)) {
@@ -71,6 +73,10 @@ export function desiredPositions(
     const market = markets.get(symbol);
     if (!isCopyable(symbol, market, cfg)) {
       log.debug(`skipping ${symbol}: not copyable`);
+      continue;
+    }
+    if (ignored.has(symbol)) {
+      log.debug(`skipping ${symbol}: pre-existing trade, waiting for them to exit`);
       continue;
     }
     const leverageFraction = targetNotional / target.equity;

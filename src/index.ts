@@ -13,6 +13,7 @@ import {
   msgTargetFill,
   msgTargetPosition,
   escapeHtml,
+  fmtQty,
 } from "./telegram.js";
 import type { Market, Snapshot } from "./types.js";
 
@@ -81,7 +82,11 @@ class CopyTrader {
       log.info("DRY-RUN — no orders will be submitted (set DRY_RUN=false to go live)");
     }
 
-    const mine = await this.mySnapshot(new Map());
+    // Seed before the first reconcile so pre-existing trades are never copied.
+    const targetAtStart = await this.rest.snapshot(config.targetAddress);
+    this.seedBaseline(targetAtStart);
+
+    const mine = await this.mySnapshot(targetAtStart.marks);
     if (this.state.startEquity === 0) {
       this.state.startEquity = mine.equity;
       this.state.highWaterMark = mine.equity;
@@ -214,7 +219,8 @@ class CopyTrader {
 
       if (await this.checkRiskLimits(mine)) return;
 
-      const desired = desiredPositions(target, mine, this.markets, config);
+      const ignored = this.resolveIgnored(target, mine);
+      const desired = desiredPositions(target, mine, this.markets, config, ignored);
       const orders = planOrders(desired, mine, target, this.markets, config);
 
       const summary =
@@ -271,6 +277,65 @@ class CopyTrader {
         setTimeout(() => void this.reconcile("queued"), 250);
       }
     }
+  }
+
+  /**
+   * Records the trades the target was already in, so we start from flat rather
+   * than buying into a position halfway at a price they never paid.
+   *
+   * Seeded exactly once and persisted: after a restart we must keep copying
+   * whatever we joined, and keep skipping whatever we skipped.
+   */
+  private seedBaseline(target: Snapshot): void {
+    if (this.state.baselineSeeded) return;
+    this.state.ignoredSymbols = Object.fromEntries(target.positions);
+    this.state.baselineSeeded = true;
+    saveState(config.stateFile, this.state);
+
+    const skipped = Object.keys(this.state.ignoredSymbols);
+    if (!skipped.length) {
+      log.info("baseline: target is flat — copying everything from here");
+      return;
+    }
+    log.info(`baseline: skipping ${skipped.join(", ")} until the target exits them`);
+    this.tg.send(
+      `⏭️ <b>BASELINE SET</b>\nSkipping the target's open trades:\n` +
+        Object.entries(this.state.ignoredSymbols)
+          .map(([s, q]) => `  <code>${escapeHtml(s)}</code> ${fmtQty(q)}`)
+          .join("\n") +
+        `\nThese are copied only after the target closes and re-opens them.`,
+    );
+  }
+
+  /**
+   * Which markets are still off-limits. A skipped trade becomes copyable once
+   * the target is out of it — flat, or reversed into the other direction.
+   */
+  private resolveIgnored(target: Snapshot, mine: Snapshot): Set<string> {
+    const ignored = new Set<string>();
+    let changed = false;
+
+    for (const [symbol, baseline] of Object.entries(this.state.ignoredSymbols)) {
+      const current = target.positions.get(symbol) ?? 0;
+      const exited = current === 0 || Math.sign(current) !== Math.sign(baseline);
+      if (exited) {
+        delete this.state.ignoredSymbols[symbol];
+        changed = true;
+        log.info(`${symbol}: target exited their pre-existing trade — now copying it`);
+        this.tg.send(
+          `▶️ <b>NOW COPYING</b> <code>${escapeHtml(symbol)}</code>\n` +
+            `The target closed the position they held before this bot started.`,
+        );
+        continue;
+      }
+      // Never skip a market we hold — we must always be able to manage and
+      // close our own book, whatever the baseline said.
+      if ((mine.positions.get(symbol) ?? 0) !== 0) continue;
+      ignored.add(symbol);
+    }
+
+    if (changed) saveState(config.stateFile, this.state);
+    return ignored;
   }
 
   /**

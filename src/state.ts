@@ -11,6 +11,14 @@ export interface BotState {
   haltReason?: string;
   reconciles: number;
   ordersSubmitted: number;
+  /** True once the target's pre-existing positions have been recorded. */
+  baselineSeeded: boolean;
+  /**
+   * Markets the target already held when the bot first started, mapped to the
+   * signed quantity at that moment. These are skipped until the target exits
+   * them, so we never enter a trade halfway through at a price we did not get.
+   */
+  ignoredSymbols: Record<string, number>;
 }
 
 const EMPTY: BotState = {
@@ -20,6 +28,8 @@ const EMPTY: BotState = {
   halted: false,
   reconciles: 0,
   ordersSubmitted: 0,
+  baselineSeeded: false,
+  ignoredSymbols: {},
 };
 
 export function loadState(path: string): BotState {

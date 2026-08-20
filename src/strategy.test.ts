@@ -159,6 +159,48 @@ test("integer-lot markets round correctly", () => {
   assert.ok(Number.isInteger(qty), `XRP step is 1, got ${qty}`);
 });
 
+test("a pre-existing target trade is skipped entirely", () => {
+  const target = snap(10_000, [["HYPE-USD", -300, 72.5]]);
+  const mine = snap(100, [["HYPE-USD", 0, 72.5]]);
+  const desired = desiredPositions(target, mine, markets, cfg, new Set(["HYPE-USD"]));
+  assert.equal(desired.size, 0, "must not buy into a trade that was already open");
+  assert.equal(planOrders(desired, mine, target, markets, cfg).length, 0);
+});
+
+test("skipping one market does not block copying another", () => {
+  const target = snap(10_000, [
+    ["HYPE-USD", -300, 72.5],   // held before we started
+    ["BTC-USD", 0.3, 72_000],   // opened after
+  ]);
+  const mine = snap(100, [["HYPE-USD", 0, 72.5], ["BTC-USD", 0, 72_000]]);
+  const desired = desiredPositions(target, mine, markets, cfg, new Set(["HYPE-USD"]));
+  assert.equal(desired.has("HYPE-USD"), false);
+  assert.ok(desired.has("BTC-USD"), "a newly opened market must still be copied");
+});
+
+test("skipped market is sized off our full equity once un-skipped", () => {
+  // Un-skipping must give the same exposure as any other fresh entry — the
+  // skipped period must not leave the sizing scaled down.
+  const target = snap(10_000, [["HYPE-USD", -300, 72.5]]);
+  const mine = snap(100, [["HYPE-USD", 0, 72.5]]);
+  const fresh = desiredPositions(target, mine, markets, cfg, new Set());
+  assert.ok(Math.abs(Math.abs(fresh.get("HYPE-USD")! * 72.5) - 217.5) < 1);
+});
+
+test("gross cap ignores skipped markets when scaling the rest", () => {
+  // The skipped leg must not consume cap budget that belongs to live trades.
+  const target = snap(10_000, [
+    ["HYPE-USD", 800, 72.5],
+    ["BTC-USD", 0.3, 72_000],
+  ]);
+  const mine = snap(100, [["HYPE-USD", 0, 72.5], ["BTC-USD", 0, 72_000]]);
+  const desired = desiredPositions(target, mine, markets, { ...cfg, maxGrossLeverage: 3, maxSymbolLeverage: 10 }, new Set(["HYPE-USD"]));
+  const btc = Math.abs(desired.get("BTC-USD")! * 72_000);
+  // BTC alone is 2.16x of their equity -> $216 on $100, under the $300 cap,
+  // so it must NOT be scaled down by the skipped HYPE leg.
+  assert.ok(btc > 210, `BTC should keep full size, got ${btc}`);
+});
+
 test("zero or negative equity holds flat instead of throwing", () => {
   const target = snap(0, [["HYPE-USD", -300, 72.5]]);
   const mine = snap(100, []);
