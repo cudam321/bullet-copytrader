@@ -30,7 +30,22 @@ within ~400ms of their fills; the poll loop is the backstop.
 
 ### What is copied
 
-- Perp positions, sized as a fraction of equity.
+- Perp positions the target opens **after the bot starts**, sized as a fraction
+  of equity.
+
+Trades they already had open when the bot first ran are recorded as a baseline
+and skipped. Buying into a position mid-flight means paying a price they never
+paid, with none of the unrealised cushion they are sitting on — if they are
+already up 8% on a short, you enter at their *current* mark and eat the next
+move with no buffer.
+
+A skipped market becomes copyable the moment they are out of it — flat, or
+reversed into the other direction. Until then the bot holds nothing there.
+
+The baseline is seeded once and persisted to the state file, so a redeploy
+neither drops a trade you joined nor jumps into one you deliberately skipped.
+A market you currently hold is never skipped, so your own book always stays
+manageable. Delete the state file to re-baseline against whatever is open then.
 
 ### What is not
 
